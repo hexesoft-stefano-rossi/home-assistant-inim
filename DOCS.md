@@ -181,6 +181,7 @@ inim:
   pin: "1234"                    # PIN del codice "HA Bridge" creato al punto 2
   connectiontype: 2              # Non toccare
   contactpollinterval: 5         # Ogni quanti secondi il bridge rilegge aree/log
+  zonepollintervalms: 1000       # Pausa tra un giro di lettura zone e il successivo
 
 mqtt:
   host: "core-mosquitto"         # Lascia così se usi l'add-on Mosquitto broker
@@ -205,11 +206,17 @@ systemsettings:
   **Non** un PIN reale di casa.
 - `inim.contactpollinterval`: ogni quanti secondi il bridge aggiorna lo
   stato delle aree, delle uscite, della diagnostica e legge nuovi eventi
-  dal log. Le zone (sensori di movimento, contatti) sono invece aggiornate
-  di continuo, su una connessione TCP dedicata, con reattività sotto il
-  secondo. 5 secondi è un buon compromesso per tutto il resto. Puoi
-  mettere `3` se vuoi tempi più reattivi, `10` se preferisci alleggerire
-  il carico sulla centrale.
+  dal log. 5 secondi è un buon compromesso. Puoi mettere `3` se vuoi
+  tempi più reattivi, `10` se preferisci alleggerire il carico sulla
+  centrale.
+- `inim.zonepollintervalms`: millisecondi di pausa fra un giro di lettura
+  delle zone (sensori di movimento, contatti) e il successivo. Il default
+  `1000` (1 secondo) è il valore consigliato: la reattività dei sensori
+  resta comunque sotto il secondo e la centrale non va in sofferenza.
+  Non impostarlo a `0` (vecchio comportamento busy-polling): può far
+  resettare le tastiere Inim collegate al bus, specialmente quelle
+  lontane dalla centrale dove la tensione bus è già più bassa per
+  caduta di linea.
 - `systemsettings.loglevel`: `info` in condizioni normali. `debug` solo
   quando stai cercando di capire un problema (produce molto log).
 

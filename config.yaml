@@ -1,6 +1,6 @@
 name: "Hexesoft Inim"
 description: "Bridge tra centrale Inim Prime PR500 e Home Assistant via MQTT."
-version: "1.2.5"
+version: "1.2.7"
 slug: "hexesoft_inim"
 arch:
   - aarch64
@@ -31,6 +31,15 @@ options:
     pin: "0000"
     connectiontype: 2
     contactpollinterval: 5
+    # Millisecondi fra un giro di lettura stato zone e il successivo.
+    # Dalla 1.2.7 il bridge non fa piu' busy-polling: ogni giro si ferma
+    # per questo intervallo in modo da non saturare la CPU della centrale
+    # e il bus I-BUS verso tastiere / inseritori / espansioni. Valore
+    # consigliato: 1000 (1 giro al secondo, ampiamente sufficiente per
+    # un antifurto). Valori piu' bassi (es. 200-500) aumentano la
+    # reattivita' ma caricano la centrale. Valore 0 reintroduce il
+    # vecchio busy-loop (SCONSIGLIATO: puo' far resettare le tastiere).
+    zonepollintervalms: 1000
 
   mqtt:
     host: "core-mosquitto"
@@ -48,9 +57,10 @@ schema:
     host: str
     port: int
     password: password
-    pin: str
+    pin: password
     connectiontype: int
     contactpollinterval: int
+    zonepollintervalms: int?
 
   mqtt:
     host: str
