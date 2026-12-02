@@ -324,6 +324,38 @@ Ogni zona (sensore di movimento, contatto porta, tamper) diventa un
 - Reattività sotto il secondo perché il bridge ha una connessione TCP
   dedicata al polling delle zone.
 
+Dalla 1.2.10 lo stesso device contiene anche un `lock` **"Esclusione"**
+(sotto la sezione Configurazione del device):
+
+- **Lucchetto chiuso (LOCKED) = zona inclusa** (scudo attivo, sorvegliata).
+- **Lucchetto aperto (UNLOCKED) = zona esclusa** (ignorata in allarme).
+
+Toccando il lucchetto HA apre il **tastierino PIN**: ogni esclusione e
+ogni inclusione richiedono il codice. Il bridge inoltra quel PIN alla
+centrale senza mai sostituirlo col PIN di sistema dell'add-on.
+
+**Chi può escludere le zone dipende dai permessi dell'utente in centrale.**
+In Inim Prime l'esclusione zone e' un permesso dedicato (nella scheda
+dell'utente, fra le abilitazioni / menu accessibili). Tipicamente solo
+l'installatore e gli utenti di tipo *master* ce l'hanno, gli utenti base
+no. Se digiti un PIN di un utente SENZA quel permesso, la centrale
+accetta formalmente la richiesta ma non applica il bypass: in HA il
+lucchetto torna subito a LOCKED al ciclo di polling successivo. Nessun
+PIN "generico" di HA puo' compromettere il perimetro: e' sempre la
+centrale a controllare i permessi del codice usato.
+
+Lo stato del lock lo pubblica il bridge leggendolo dal flag real-time
+della centrale (non e' ottimistico), quindi resta allineato anche quando
+escludi/includi da tastiera.
+
+> **Nota upgrade da 1.2.8/1.2.9**: fino alla 1.2.9 questa funzione era
+> esposta come `switch` senza PIN. All'avvio della 1.2.10 il bridge
+> rimuove automaticamente i vecchi switch dal registro entita' di HA e
+> ripubblica l'entita' come lock. Non serve pulizia manuale, ma se avevi
+> creato automazioni che agivano sull'`switch.esclusione_...` devi
+> rifarle sul `lock.esclusione_...` (il nuovo entity_id) e includere il
+> PIN utente nel service call.
+
 ### Un device per ogni uscita
 
 Ogni uscita (relè onboard, uscite su bus) diventa un `switch`:

@@ -14,6 +14,207 @@ Il numero di versione segue la convenzione MAJOR.MINOR.PATCH:
 
 ---
 
+## 1.2.13
+
+### Correzioni
+- **Sui sensori a doppia zona il lucchetto non si aggiorna piu' sulla zona
+  sbagliata.** Nella 1.2.12 il comando BYPASS_ZONE era stato corretto e
+  agiva sul loop giusto in centrale, ma il polling delle zone leggeva
+  ancora il flag "excluded" in modo invertito per i TERM_DOUBLE: quando
+  escludevi il radar `ER-...` da HA, dopo qualche istante il lucchetto si
+  apriva anche su `EM-...` (la manomissione), e cliccando per riportarlo
+  chiuso la centrale rispondeva "era gia' inclusa" — segno che non era
+  mai stata esclusa. Si vedeva ripetersi anche al contrario: un
+  `IncludePrimary` su ER faceva passare il lucchetto di EM da "aperto" a
+  "chiuso" senza che EM fosse mai stata toccata.
+
+  Causa: nel polling del PR500 i byte di flag `excluded` per i TERM_DOUBLE
+  sono scambiati rispetto al comando e rispetto alla numerazione delle
+  zone EEPROM. Il bit "primary excluded" arriva su `byte[+6]` (dove il
+  bridge leggeva lo stato della secondary) e viceversa. Dalla 1.2.13
+  `GetZoneExcludedForSlot` inverte la lettura per i soli TERM_DOUBLE:
+  per `ZoneSlot=1` legge `Zone2Excluded`, per `ZoneSlot=2` legge
+  `Zone1Excluded`. I terminali mono-zona continuano a leggere
+  `Zone1Excluded` come prima (niente cambia per loro).
+
+---
+
+## 1.2.12
+
+### Correzioni
+- **Il lock "Esclusione" sui sensori a doppia zona (TERM_DOUBLE con EOL)
+  adesso esclude davvero il loop giusto.** Nei sensori con EOL doppio, un
+  unico terminale fisico espone due loop: tipicamente il loop 1 e' il
+  rilevatore principale (es. il radar) e il loop 2 e' la manomissione 24h.
+  In HA i due loop appaiono come due device distinti (es. `ER-GaragePortone`
+  e `EM-GaragePortone`), ciascuno con il proprio lock "Esclusione". Fino
+  alla 1.2.11 il bridge invertiva la corrispondenza fra ZoneSlot interno
+  e "primaria/secondaria" del protocollo PROT_API: cliccando "Esclusione"
+  sul device del radar (`ER-...`) veniva esclusa in centrale la manomissione
+  (`EM-...`) e viceversa. Dalla 1.2.12 la mappatura e' diretta: ZoneSlot=1
+  (zone1 EEPROM, byte[+2] del polling) = zona primaria della centrale,
+  ZoneSlot=2 (zone2 EEPROM, byte[+6] del polling) = zona secondaria. Ogni
+  lock agisce sul loop fisico corrispondente al suo device.
+
+---
+
+## 1.2.11
+
+### Correzioni
+- **Il lucchetto "Esclusione" ora cambia davvero icona tra incluso ed escluso.**
+  Nella 1.2.10 il discovery del `lock` passava un'icona fissa (`mdi:shield-lock-outline`),
+  quindi la tile HA mostrava sempre lo stesso scudo chiuso in entrambi gli stati
+  e solo il testo del pulsante azione cambiava tra "Sblocca" e "Blocca": a colpo
+  d'occhio era impossibile distinguere una zona inclusa da una esclusa. Il
+  componente `lock` di Home Assistant non supporta icon template via MQTT
+  discovery, quindi dalla 1.2.11 il bridge non invia piu' alcuna `icon` custom:
+  HA usa le proprie icone standard che cambiano automaticamente con lo stato —
+  `mdi:lock` chiuso quando la zona e' inclusa, `mdi:lock-open` aperto quando
+  e' esclusa. Differenza visiva netta senza doversi affidare alla label.
+
+---
+
+## 1.2.10
+
+### Correzioni
+- **Lo switch "Esclusione" delle zone adesso agisce davvero sulla zona
+  giusta.** Nella 1.2.8 lo switch introdotto per escludere/includere le
+  zone colpiva il terminale successivo e lo slot opposto a quello
+  richiesto: ad esempio cliccando "Esclusione" sulla zona `zona del utente`
+  (terminale fisico 156) la centrale finiva per escludere lo slot
+  secondario del terminale 157 (il radar accanto), e in Home Assistant
+  lo switch tornava subito "ON" perche' il flag della zona originale non
+  cambiava mai.
+
+  Tre correzioni combinate:
+  - il comando di esclusione usa l'indicizzazione terminale 0-based
+    (diversa da quella di attivazione uscite, che e' 1-based);
+  - il byte che seleziona slot e direzione e' stato riallineato al
+    layout con cui il bridge legge i flag `excluded` dal polling zone;
+  - **per le zone mono-zona (INPUT_T e simili) il bridge adesso manda
+    il codice di "zona primaria del terminale" invece di "zona
+    secondaria".** Nelle versioni precedenti il tentativo su una zona
+    mono-zona finiva su una "zona secondaria" che non esiste, quindi la
+    centrale rispondeva formalmente Done ma non applicava nulla; dalla
+    1.2.10 il bridge riconosce il tipo di terminale (mono-zona vs
+    TERM_DOUBLE, guardando se esiste un'altra ZoneInfo con lo stesso
+    TerminalIndex) e usa la mappatura corretta.
+
+### Novita'
+- **L'entity "Esclusione" diventa un `lock` con PIN utente obbligatorio.**
+  Fino alla 1.2.9 era uno `switch` senza richiesta PIN, e usava il codice
+  di sistema dell'add-on; su centrali in cui l'utente "HA Bridge" non ha
+  i permessi di esclusione (quasi sempre il caso, visto che l'add-on lo
+  usiamo per sola lettura) il comando veniva formalmente accettato dalla
+  centrale ma mai applicato.
+
+  Dalla 1.2.10 e' un entity `lock.esclusione_<zona>`:
+  - **Lucchetto chiuso = zona inclusa**, **aperto = zona esclusa**.
+  - Ogni azione apre il tastierino PIN di HA. Il PIN digitato va dritto
+    alla centrale: il bridge non ricade mai sul codice di sistema.
+  - Se il PIN appartiene a un utente privo del permesso di esclusione
+    (in Inim Prime l'abilitazione tipicamente ce l'hanno installatore e
+    utente master, non gli utenti base), la centrale non applica il
+    bypass e il lucchetto resta chiuso. Nessun PIN "generico" digitato in
+    HA puo' compromettere il perimetro: e' sempre la centrale a
+    controllare i permessi del codice.
+
+### Diagnostica
+- **Lo stato del lock "Esclusione" in HA e' guidato dall'esito del
+  comando BYPASS_ZONE, non dal flag del polling.** Sul firmware PR500
+  testato il bit `excluded` esposto nel comando di polling GET_TERMINAL_STATUS
+  (bit 4 di `byte[+2]` / `byte[+6]`) non si aggiorna finche' la
+  partizione non viene inserita, pur essendo la zona effettivamente
+  esclusa secondo la centrale. Il check "non applicata" dopo 3 cicli di
+  polling, introdotto piu' sopra in questa versione, produceva quindi
+  un falso-negativo: pubblicava il messaggio "non applicata: il codice
+  utente non ha l'abilitazione all'esclusione zone" anche dopo
+  esclusioni andate a buon fine (centrale confermava con esito
+  `ZONE_BYPASS_DONE` o `ZONE_ALREADY_BYPASSED`). Il check e' stato
+  rimosso: la fonte autoritativa adesso e' solo l'esito del comando.
+- **Il bridge adesso legge il byte di esito dedicato della risposta
+  BYPASS_ZONE** (offset 18) che la centrale gia' trasportava ma che era
+  ignorato. Permette di distinguere i casi:
+  - *ExcludeDone / IncludeDone* — zona appena esclusa/inclusa;
+  - *AlreadyExcluded / AlreadyIncluded* — era gia' nello stato richiesto;
+  - *NotBypassable* — la zona NON e' configurata come escludibile in
+    centrale (va abilitato il flag "Zona escludibile" dalla
+    programmazione in Prime);
+  - *InvalidTerminal* — terminale non valido;
+  - *Rejected* — code_type_answer invalido (PIN sconosciuto).
+
+- **Nuovo sensore `Ultimo esito esclusione`** nel device Bridge
+  (sezione *Diagnostica*). Segnala in HA cosa e' successo all'ultimo
+  tentativo di esclusione/inclusione:
+  - *"Esclusione '<nome>' inviata, in attesa di conferma dalla centrale."*
+    — il comando e' stato formalmente accettato;
+  - *"Esclusione '<nome>' applicata dalla centrale."* — al ciclo di
+    polling successivo il flag della zona ha cambiato stato;
+  - *"Esclusione '<nome>' non applicata: il codice utente non ha
+    l'abilitazione all'esclusione zone."* — dopo ~3 cicli di polling
+    lo stato non e' cambiato: la centrale ha accettato il PIN ma
+    l'utente associato non ha il permesso;
+  - *"Esclusione '<nome>' rifiutata: codice utente non riconosciuto
+    dalla centrale."* — il PIN digitato non corrisponde a nessun
+    utente in centrale (code_type=2).
+
+### Note per chi aggiorna
+- All'avvio il bridge rimuove automaticamente da Home Assistant le vecchie
+  entity `switch.esclusione_...` (retained empty su discovery topic) e
+  pubblica al loro posto i nuovi `lock.esclusione_...`. Non serve
+  pulizia manuale.
+- Se avevi automazioni/script che chiamavano `switch.turn_on` sulla
+  vecchia entity, vanno rifatti su `lock.unlock` (per escludere) o
+  `lock.lock` (per includere) con il campo `code: "<pin utente>"` nel
+  service call.
+- Se nella 1.2.8 o 1.2.9 avevi provato lo switch "Esclusione" e ti
+  ritrovi qualche zona esclusa inaspettatamente (quella accanto a quella
+  che pensavi di aver escluso), ri-includila dalla tastiera o dal
+  lucchetto corretto dopo aver aggiornato.
+
+---
+
+## 1.2.9
+
+### Manutenzione
+- Revisione interna dei commenti del codice sorgente e di questo
+  CHANGELOG per uniformare la terminologia con cui il bridge descrive
+  il protocollo di comunicazione con la centrale. Nessuna modifica di
+  comportamento, nessuna azione richiesta all'aggiornamento.
+
+---
+
+## 1.2.8
+
+### Novita'
+- **Esclusione / inclusione zone da Home Assistant.** Per ogni zona scoperta
+  il bridge pubblica ora un secondo entity MQTT, uno **switch "Esclusione"**
+  che vive nello stesso device della zona (quindi lo trovi accanto al
+  binary_sensor di movimento, nella sezione **Configurazione** del device).
+  - ON = zona esclusa (ignorata in allarme), OFF = zona inclusa nel perimetro.
+  - Lo stato non e' "ottimistico": arriva dal flag `excluded` che la centrale
+    aggiorna in tempo reale, quindi se escludi/includi dalla tastiera lo
+    switch in HA si allinea da solo entro il successivo ciclo di polling.
+  - Lo switch supporta anche i radar Inim (TERM_DOUBLE): c'e' uno switch
+    per ogni slot logico (zona1 e zona2 del terminale).
+  - Il comando viene inviato alla centrale con il PIN di sistema configurato
+    nell'add-on: assicurati che l'utente "HA Bridge" abbia il permesso di
+    escludere zone (abilitazione **"Menu gestione allarmi"** come nei
+    requisiti gia' documentati). Nessun popup PIN in HA.
+- Internamente e' stato implementato il comando PROT_API 9 (esclusione
+  zona) del protocollo PRIMELAN, con la stessa serializzazione gia' usata
+  per ATTIVA_USCITE (payload di 10 byte: PIN + terminale LE + azione).
+
+### Note per chi aggiorna
+- Nessuna azione richiesta sulla configurazione. Dopo il riavvio dell'add-on,
+  HA vede apparire N nuovi switch "Esclusione" (uno per ogni zona scoperta)
+  gia' raggruppati nei device zona esistenti.
+- Se preferisci non vederli nella dashboard, sono gia' nascosti sotto
+  "Configurazione" del device; se vuoi proprio rimuoverli, disabilitali
+  dal registro entita' di HA.
+
+---
+
 ## 1.2.7
 
 ### Correzioni importanti
