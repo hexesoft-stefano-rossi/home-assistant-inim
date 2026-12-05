@@ -14,6 +14,33 @@ Il numero di versione segue la convenzione MAJOR.MINOR.PATCH:
 
 ---
 
+## 1.2.14
+
+### Correzioni
+- **Niente piu' entity "Z. Video NN" fantasma nella dashboard HA.** Sui terminali
+  configurati come TERM_DOUBLE (EOL doppio) ma con lo slot secondario mai
+  rinominato nel SW PrimeSTUDIO, la centrale PR500 scrive in EEPROM una
+  descrizione di default tipo `Z. Video 11`, `Z. Video 158`, ecc. Il bridge
+  le leggeva come zone legittime e per ognuna creava un `binary_sensor` + un
+  `lock` di esclusione in Home Assistant, sporcando la lista entity con decine
+  di dispositivi che non corrispondono a sensori fisici connessi.
+
+  Dalla 1.2.14 il bridge riconosce questi nomi placeholder tramite il nuovo
+  helper `IsZonePlaceholderName` (pattern `"Z." [spazi] "Video" [spazi] <cifre>`,
+  case-insensitive, tollerante a spazi multipli) e **scarta** la zona
+  secondaria senza crearla. La zona primaria del terminale (slot=1) viene
+  sempre creata normalmente, e gli eventuali allarmi del loop secondario
+  risultano comunque visibili sulla zona primaria grazie alla logica "guarda
+  entrambi gli slot" di `IsZoneActive`. In console compare un log DEBUG
+  `Zona secondaria term=N scartata (nome placeholder 'Z. Video N')` per ogni
+  slot scartato.
+
+  Se hai altri pattern di descrizione placeholder Inim che vorresti filtrare
+  (es. altre convenzioni usate da versioni firmware diverse), apri una issue:
+  l'helper e' pronto per essere esteso.
+
+---
+
 ## 1.2.13
 
 ### Correzioni
