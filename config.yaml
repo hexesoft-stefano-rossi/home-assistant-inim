@@ -1,6 +1,6 @@
 name: "Hexesoft Inim"
 description: "Bridge tra centrale Inim Prime PR500 e Home Assistant via MQTT."
-version: "1.2.14"
+version: "1.2.16"
 slug: "hexesoft_inim"
 arch:
   - aarch64

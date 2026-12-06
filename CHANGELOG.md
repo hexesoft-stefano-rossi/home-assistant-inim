@@ -14,6 +14,81 @@ Il numero di versione segue la convenzione MAJOR.MINOR.PATCH:
 
 ---
 
+## 1.2.16
+
+### Novita'
+- **Sensore "Status" del bridge in HA.** Nel riquadro "Hexesoft Inim Bridge"
+  compare ora una entity `sensor.hexesoft_inim_bridge_status` che riflette
+  lo stato vitale del bridge software: vale "Online" quando il bridge e'
+  attivo e diventa **"Non disponibile"** quando il bridge si ferma per
+  qualunque motivo (crash, riavvio, add-on stoppato, connessione MQTT
+  persa). Riempito dal LWT (Last Will and Testament) del broker, quindi
+  non richiede alcun polling e scatta in pochi secondi.
+
+  Allinea il bridge Inim a BTicino, che gia' esponeva lo stesso sensore
+  (e a Fluidra 1.3.1 che lo introduce in parallelo).
+
+  **Uso tipico — notifica push "bridge offline":** crea un'automazione in
+  HA con trigger
+
+      platform: state
+      entity_id: sensor.hexesoft_inim_bridge_status
+      to: unavailable
+      for: "00:01:00"
+
+  e action `notify.mobile_app_<tuo_telefono>` con un messaggio tipo
+  "Bridge Inim offline da 1 minuto". L'attesa di un minuto evita falsi
+  positivi durante riavvii brevi del broker o dell'add-on.
+
+---
+
+## 1.2.15
+
+### Correzioni
+- **Entity id MQTT stabili per sempre: una zona fisica → sempre lo stesso
+  `unique_id` e lo stesso topic.** Fino alla 1.2.14 l'`Id` numerico delle zone
+  era un contatore progressivo (`1, 2, 3...`) calcolato durante la discovery.
+  Ogni volta che qualcosa influenzava l'ordine della scansione (es. il filtro
+  placeholder `Z. Video NN` introdotto in 1.2.14, o un giorno un nuovo sensore
+  aggiunto in centrale) **tutti gli ID successivi slittavano**: `sensor_z149`
+  passava a `sensor_z126`, ecc. Home Assistant collega il friendly_name al
+  nuovo `unique_id`, ma tiene `entity_id` dell'entity che originariamente
+  occupava quello slot → dashboard mostrava il nome giusto, ma dentro
+  *Impostazioni entity* restava l'id vecchio di un'altra zona.
+
+  Dalla 1.2.15 l'`Id` zona e' calcolato come `TerminalIndex * 10 + ZoneSlot`
+  (slot sempre 1 o 2, nessuna collisione). Esempio: term=15 slot=1 → Id=151.
+  Deriva esclusivamente dalla topologia hardware della centrale, quindi
+  resta identico fra versioni dell'add-on **finche' il terminale fisico
+  esiste** — nessun filtro software potra' piu' spostare la mappatura.
+
+- **Slugify dell'`object_id` allineato a quello di Home Assistant.** La
+  funzione `CreateSafeObjectId` gestiva solo spazio, trattino e punto;
+  caratteri accentati, parentesi, slash e simboli finivano tali e quali
+  nell'`object_id` (HA poi lo "ripuliva" alla propria maniera, generando
+  potenziali disallineamenti). La nuova implementazione normalizza (NFKD,
+  rimuove accenti), riduce a lowercase, sostituisce qualsiasi carattere
+  non `[a-z0-9]` con underscore, collassa gli underscore multipli e
+  rimuove quelli iniziali/finali — stesso identico criterio del
+  `homeassistant.util.slugify` interno di HA.
+
+### Azioni richieste a chi aggiorna da versione precedente
+Tutti gli `unique_id` zona e i topic MQTT delle zone cambiano. Serve una
+pulizia una tantum:
+1. Fermare l'add-on.
+2. HA → *Impostazioni → Dispositivi e servizi → MQTT*, eliminare il
+   dispositivo `inim_bridge_hexesoft` (rimuove tutte le entity in blocco).
+3. *Strumenti sviluppatore → Azioni* → `mqtt.publish` con payload vuoto
+   e `retain: true` sui topic `homeassistant/+/inim_bridge_hexesoft/+/config`
+   e `inim_bridge/zone/+/#`, per ripulire la cache retained del broker.
+4. Riavviare l'add-on: discovery ripubblicato con gli ID stabili e
+   `entity_id` generati ex-novo dai nomi delle zone.
+
+Dalla 1.2.15 in avanti nessun aggiornamento del bridge richiedera' piu'
+questa pulizia: gli `entity_id` sono garantiti stabili.
+
+---
+
 ## 1.2.14
 
 ### Correzioni
