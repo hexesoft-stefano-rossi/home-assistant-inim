@@ -14,6 +14,228 @@ Il numero di versione segue la convenzione MAJOR.MINOR.PATCH:
 
 ---
 
+## 1.4.0
+
+### Novità
+- **Modulo Nexus (GSM/4G) esposto come dispositivo separato in Home Assistant.**
+  Se la centrale Prime ha un modulo Nexus installato, il bridge lo riconosce al
+  bootstrap e crea un nuovo device "Inim Nexus" sotto il bridge padre con queste
+  entità pronte da usare in dashboard e automazioni:
+  - **Livello Campo** (sensor, %): intensità del segnale mobile (0-100).
+  - **Operatore** (sensor): nome dell'operatore SIM (es. "TIM").
+  - **RAT** (sensor): tecnologia radio attiva (`2G` / `E` / `3G` / `H` / `4G`),
+    con le stesse etichette mostrate da Prime/Studio.
+  - **Tensione** (sensor diagnostica, V): tensione di alimentazione del modulo.
+  - **Credito** (sensor diagnostica): credito residuo della SIM quando l'operatore
+    lo comunica, altrimenti "--".
+  - **Servizio Dati** (binary_sensor connectivity): ON se GPRS/LTE è agganciato.
+  - **VoLTE** (binary_sensor connectivity): ON se la VoLTE è attiva.
+  - **Guasto** (binary_sensor problem): ON se il modulo segnala un guasto hardware.
+  - **Linea Telefonica** (binary_sensor problem): ON se la centrale segnala
+    guasto sulla linea telefonica (sulla PR500 coincide con la SIM del Nexus).
+
+  *Nota*: IMEI e versione del modulo radio (visibili in Prime/Studio) non sono
+  esposti qui perché la centrale non li rende disponibili via PRIMELAN. Prime li
+  legge usando una DLL nativa che non passa per il protocollo wire, e il comando
+  cloud `READ_GSM_4G_DATA` (opcode 94) risponde con un errore sulla LAN locale.
+
+  Il device viene aggiornato automaticamente ad ogni ciclo di polling metadata:
+  le entità refreshano i valori soltanto quando cambiano, quindi nessun traffico
+  MQTT inutile sul broker. Se il modulo non è presente / non risponde al bootstrap,
+  il device Nexus semplicemente non viene creato (nessuna entità fantasma).
+
+### Note di migrazione
+- I sensori **Guasto GSM** e **Guasto Linea Telefonica** sotto la diagnostica
+  del device Bridge sono stati rimossi: entrambi riguardano la comunicazione
+  cellulare del Nexus e vivono ora nel device dedicato "Inim Nexus" come
+  entità **Guasto** e **Linea Telefonica**. Le vecchie entità vengono ripulite
+  automaticamente dal registry Home Assistant al primo avvio.
+
+---
+
+## 1.3.1
+
+### Correzioni
+- **Entity id MQTT stabili anche per uscite, aree, scenari e scenari On/Off.**
+  La 1.2.15 aveva reso stabili gli `unique_id` delle zone (derivandoli dal
+  `TerminalIndex * 10 + ZoneSlot`), ma per gli altri cataloghi era rimasto
+  il vecchio contatore progressivo (`nextOutputId++`, `nextAreaId++`,
+  `nextScenarioId++`, `nextPairId++`). Bastava aggiungere o rimuovere in
+  centrale un'uscita in mezzo (o rinominarla "vuota") perche' tutti gli
+  Id successivi slittassero: Home Assistant collegava il nuovo friendly_name
+  al nuovo `unique_id`, ma teneva l'`entity_id` dell'entity che originariamente
+  occupava quello slot. Risultato tipico sotto *Impostazioni entity*:
+  nome giusto fuori, ma `entity_id` interno di un'altra uscita (per esempio
+  `switch.uscita_sirena_005` per l'uscita "E Sirena Tetto R").
+
+  Dalla 1.3.1:
+
+  | Catalogo      | Formula stabile dell'`Id`                           | Range    |
+  |---------------|-----------------------------------------------------|----------|
+  | Zone          | `TerminalIndex * 10 + ZoneSlot` (gia' dalla 1.2.15) | 1..~1602 |
+  | Aree          | `AreaIndex + 1`                                     | 1..20    |
+  | Uscite        | `TerminalNumber` (bus 1..1005 + onboard 1006..1010) | 1..1010  |
+  | Scenari       | `ScenarioIndex + 1`                                 | 1..50    |
+  | Scenari On/Off| `ScenarioOn.ScenarioNumber`                         | 1..50    |
+
+  Deriva solo dalla topologia hardware della centrale: finche' l'uscita
+  fisica, l'area o lo scenario esistono con lo stesso slot, `unique_id`
+  e topic MQTT restano identici fra versioni dell'add-on e fra riavvii,
+  anche se nel frattempo si aggiungono o rimuovono altri terminali.
+
+- **Pulsante "Rimuovi Tutto": range ampliati e copertura degli scenari
+  On/Off.** Il pulsante ora pulisce fino a:
+  - zone: `sensor_z1`..`sensor_z2000` (copre topologie PR500 piene);
+  - uscite: `output_1`..`output_1020` (copre bus + onboard);
+  - scenari: `scenario_1`..`scenario_60`;
+  - scenari On/Off: `scenario_pair_1`..`scenario_pair_60` **(nuovo —
+    prima erano completamente scoperti dal cleanup, quindi un pair
+    rinominato lasciava un'entity orfana nel registro HA)**.
+
+- **"Rimuovi Tutto" oltre 10x piu' veloce + progress log.** Il cleanup
+  pubblicava ogni singolo topic con QoS=1 (AtLeastOnce) e aspettava il
+  PUBACK del broker prima di passare al successivo: con ~3.400 topic
+  retained e `_publishLock` serializzato, l'operazione impiegava 30-60
+  secondi senza nessun log intermedio. In pratica la maggior parte
+  degli utenti fermava l'add-on prima che finisse, trovandosi lo stato
+  HA ancora sporco. Ora:
+  - i topic vengono svuotati con QoS=0 fire-and-forget (gia' sufficiente
+    per i retained: il broker locale perde pochissimi pacchetti e quello
+    che resta lo si vede dal count finale);
+  - ogni 500 topic viene stampato un `INFO` con avanzamento e ms trascorsi;
+  - a fine ciclo si stampa il totale reale pubblicato + durata in ms;
+  - il metodo e' nuovo in `BrokerClient.PublishFireAndForgetAsync`, usato
+    solo per cleanup: le pubblicazioni di esercizio (discovery, stati,
+    ack comandi) restano a QoS=1 come prima.
+
+- **Riconnessione MQTT: ri-sottoscrizione automatica dei topic di comando.**
+  Il client MQTT e' configurato con `WithCleanSession()`: ogni volta che la
+  connessione cade e viene ristabilita, il broker scarta le subscribe
+  precedenti. La logica di riconnessione in `BrokerClient` dopo un
+  `ConnectAsync` riuscito pubblicava "Online" ma **non** rifaceva le
+  subscribe → tutti i command topic (Rimuovi Tutto, Ferma allarmi, Cancella
+  telefonate, Reset memoria, bypass zone, comandi area, scenari) smettevano
+  di funzionare silenziosamente. Il bridge continuava a pubblicare stati e
+  discovery, ma i comandi da HA venivano "ingoiati" dal broker (nessun
+  subscriber). Caso tipico: dopo un cleanup massivo il broker chiude la
+  connessione per rate-limiting (il log mostra `NormalDisconnection`), il
+  bridge si riconnette, e da quel momento in poi il pulsante "Rimuovi
+  Tutto" non risponde piu'.
+
+  Dalla 1.3.1 il bridge, subito dopo una riconnessione, re-itera i topic
+  salvati in `_subscribers` e rifa' le subscribe lato broker (metodo nuovo
+  `ResubscribeAllAsync`). Nel log appare:
+  `HEXE -> MQTT | Ri-sottoscrizione a N topic dopo riconnessione...`
+  `HEXE -> MQTT | Ri-sottoscrizione completata: N/N topic.`
+  I callback C# erano gia' in memoria, non si perdeva lo stato interno, ma
+  senza le subscribe sul broker il routing dei messaggi era interrotto.
+
+- **Cleanup orfani uscite all'avvio: bug fix.** Il cleanup orfani che gira
+  al termine della discovery (per rimuovere switch rimasti in HA da
+  configurazioni precedenti) iterava `[Count+1 .. 200]`. Con il nuovo
+  schema di Id stabili basato su TerminalNumber, se un impianto ha pochi
+  relay sparsi (es. Id 1, 15, 42, 1006) il `Count+1` partiva da 5 e
+  avrebbe svuotato gli Id 15, 42 — che sono validi nel nuovo schema.
+  Ora il loop itera tutto il range `[1..1020]` e salta solo gli Id
+  presenti nel catalogo corrente (`ContainsKey`), analogamente a quanto
+  gia' faceva il cleanup degli scenari.
+
+### Azioni richieste per rimettere a posto gli entity id "sfasati"
+Se con versioni precedenti hai visto entity_id che non corrispondono al
+nome del device (per esempio il device "ER-MareCentroD" con
+`binary_sensor.1c_pontecentrod`, oppure "Uscita E Sirena Tetto R" con
+`switch.uscita_sirena_005`), questa e' l'occasione per ripartire da zero:
+
+1. In Home Assistant: *Impostazioni → Dispositivi e servizi → MQTT →
+   dispositivo "Hexesoft Inim Bridge" → pulsante **Rimuovi Tutto***.
+   Attendi che la notifica HA confermi la rimozione delle entity.
+2. Riavvia l'add-on dalla pagina Add-on Store (Stop → Start).
+3. Al prossimo discovery, tutte le entity verranno ricreate con
+   `entity_id` derivato dal nome corrente del device (slugify identico
+   a quello interno di HA). I nomi che avevi personalizzato dall'UI HA
+   rimangono in `name_by_user` del device finche' non elimini il device
+   dalla UI — se vuoi che anche quelli ripartano puliti, prima del
+   riavvio elimina anche il device padre dalla UI MQTT.
+
+Dopo questa pulizia non servira' piu' rifarla: dalla 1.3.1 in avanti
+gli `unique_id` sono garantiti stabili per tutti i cataloghi.
+
+---
+
+## 1.3.0
+
+### Novita'
+- **Supporto alla scheda LAN a bordo (nativa) della centrale Prime, oltre alla
+  scheda PrimeLAN gia' supportata.** Il parametro di configurazione
+  `inim.connectiontype`, finora letto ma ignorato (hardcoded su PrimeLAN),
+  diventa adesso una scelta reale fra i due canali fisici:
+
+  | Valore | Hardware                           | Velocita' | Quando usarla |
+  |--------|------------------------------------|-----------|---------------|
+  | `1`    | Scheda LAN a bordo (nativa)        | Piu' veloce (frame piu' corti, zero wrapping extra). | Il tuo caso tipico: hai la LAN integrata della centrale collegata al router/switch, non serve nient'altro. |
+  | `2`    | Scheda PrimeLAN add-on (opzionale) | Piu' lenta (il microcontrollore della scheda aggiunge un wrapper di 12 byte ad ogni frame). | Solo se hai fisicamente installata la scheda PrimeLAN e la vuoi usare per il bridge. Offre funzioni extra non usate dal bridge (Modbus, ecc.). |
+
+  I numeri coincidono con la scelta "Tipo comunicazione" del software
+  Prime/STUDIO (`Impostazioni → Porte di comunicazione`), quindi se in STUDIO
+  hai spuntato "Scheda LAN a bordo/Scheda WIFI" metti `1`; se hai spuntato
+  "Scheda PrimeLAN" metti `2`.
+
+### Cosa cambia tecnicamente
+- `InimProtocol` acquisisce un nuovo parametro `connectionType`
+  (`InimConnectionType.NetLocal` o `InimConnectionType.PrimeLan`). In TX il
+  wrapper outer PRIMELAN da 12 byte viene emesso **solo** in modalita'
+  PrimeLan; in RX lo skip di 12 byte prima della decifratura AES avviene
+  **solo** in modalita' PrimeLan. Il payload interno (header standard 10B +
+  CRC16 + payload AES-128-CBC) e' identico fra i due canali, cosi' come il
+  resto del protocollo (comandi PROT_API, parsing risposte).
+- `BridgeService.CreateAndConnectProtocolAsync` mappa il valore `int` del
+  config al nuovo enum e lo passa al costruttore. Valori diversi da `1` o `2`
+  ricadono in silenzio su `PrimeLan` (default conservativo).
+- All'avvio del bridge, nel log INFO appare esplicito quale canale e' stato
+  selezionato:
+    `HEXE -> INIM | Canale selezionato: LAN a bordo (nativa) (wrapper outer=0 byte).`
+  oppure
+    `HEXE -> INIM | Canale selezionato: Scheda PrimeLAN (add-on) (wrapper outer=12 byte).`
+
+### Note per chi aggiorna
+- **Nessuna azione obbligatoria** se non vuoi cambiare canale. Il default
+  resta `2` (PrimeLAN), quindi il bridge si comporta esattamente come nella
+  1.2.16 su tutte le installazioni esistenti.
+- **Vuoi migrare alla LAN a bordo?** Due passi:
+  1. In Prime/STUDIO → `Impostazioni → Porte di comunicazione` seleziona
+     "Scheda LAN a bordo/Scheda WIFI", clicca "Scrivi solo le modifiche" per
+     attivarla sulla centrale.
+  2. Nella configurazione dell'add-on Inim cambia `inim.connectiontype` da
+     `2` a `1`, salva e riavvia l'add-on.
+  Non devi toccare host, porta, password o PIN: sono condivisi fra i due canali.
+- **Se cambi canale su un lato solo**, il bridge va in timeout a ogni comando
+  perche' la centrale (col firmware dell'altra scheda) non riconosce i frame.
+  Lo vedi nel log con righe tipo
+  `TIMEOUT: nessuna risposta dalla centrale dopo 20s. Frame inviato: NN byte.`
+  Soluzione: allinea i due lati.
+
+### Perche' la LAN a bordo e' piu' veloce
+Guardando i sorgenti dell'SDK ufficiale Inim (`Comm.cs`, enum `commChannel`),
+la scheda PrimeLAN e' un modulo con microcontrollore separato che si pone
+fra la LAN fisica e la CPU della centrale. Per routing interno aggiunge un
+header di 12 byte ad ogni frame TX e lo rimuove in RX (`HEADER_PRIMELAN_TOT_SIZE`).
+Su una lettura corta tipica (es. `GET_TERMINAL_STATUS`, 160 byte totali) il
+12B extra su TX+RX = 24 byte in piu' per comando, e il MCU della scheda
+aggiunge latenza di inoltro. Sulla LAN a bordo la CPU della centrale
+risponde direttamente, zero wrapping. In carico (polling 1 giro/s con 8
+batch) la differenza aggregata e' percepibile.
+
+### Cosa resta identico
+- Cifratura AES-128-CBC con chiave = password padded a 16 byte, IV[i]=i⊕Key[i].
+- Porta TCP 6004.
+- Opcode PROT_API, formati payload, parsing risposte.
+- Tutte le funzioni HA: sensori zona, lock esclusione, aree, scenari, log
+  eventi, stato centrale, bypass, bridge status.
+- Il polling zone e metadata (ZonePollingLoopAsync, MetadataPollingLoopAsync)
+  non vede la differenza: usa gli stessi comandi.
+
+---
+
 ## 1.2.16
 
 ### Novita'

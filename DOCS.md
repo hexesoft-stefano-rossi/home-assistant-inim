@@ -179,7 +179,10 @@ inim:
   port: 6004                     # Porta SmartLAN, non toccare
   password: "la_tua_password_smartlan"
   pin: "1234"                    # PIN del codice "HA Bridge" creato al punto 2
-  connectiontype: 2              # Non toccare
+  connectiontype: 2              # 1 = Scheda LAN a bordo (nativa, piu' veloce)
+                                 # 2 = Scheda PrimeLAN add-on (default, piu' lenta)
+                                 # Deve coincidere con la scelta fatta in
+                                 # Prime/STUDIO → Impostazioni → Porte di comunicazione
   contactpollinterval: 5         # Ogni quanti secondi il bridge rilegge aree/log
   zonepollintervalms: 1000       # Pausa tra un giro di lettura zone e il successivo
 
@@ -280,12 +283,13 @@ centrale):
 
 **Diagnostica (23 sensori)**
 
-Sotto il device Bridge trovi 23 sensori diagnostici organizzati in:
+Sotto il device Bridge trovi i sensori diagnostici organizzati in:
 - *Alimentazione*: tensione rete, tensione batteria, tensione bus,
   corrente bus, batteria bassa, batteria wireless bassa, mancanza rete,
   guasto alimentatore.
-- *Comunicazioni*: internet connesso, evento scomparsa internet, guasto
-  GSM, guasto linea telefonica.
+- *Comunicazioni*: internet connesso, evento scomparsa internet.
+  (Lo stato del modulo GSM/4G e della linea telefonica sta nel device
+  dedicato "Inim Nexus", non più qui.)
 - *Sabotaggi / guasti*: tamper scomparsa, tamper antistrappo, tamper
   antiapertura, sensore wireless scomparso, jamming radio, problema
   tastiere radio, guasto zona, guasto sirena, sensore sporco, ponticello
