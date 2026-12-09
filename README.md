@@ -56,7 +56,7 @@ della centrale già pronte, senza doverle creare a mano:
 I passaggi dettagliati — che PIN usare, che permessi dare all'utente
 "HA Bridge" nel software Prime/STUDIO, come aggiungere il repository
 in Home Assistant, come configurare l'add-on — sono tutti in
-**[DOCS.it.md](DOCS.md)**.
+**[DOCS.it.md](DOCS.it.md)**.
 
 ---
 
@@ -105,7 +105,7 @@ and configured, Home Assistant automatically shows **all** panel entities
 Step-by-step instructions — which PIN to use, what permissions to give
 the "HA Bridge" user in the Prime/STUDIO software, how to add the
 repository to Home Assistant, how to configure the add-on — are all in
-**[DOCS.en.md](DOCS.md)**.
+**[DOCS.en.md](DOCS.en.md)**.
 
 [aarch64-shield]: https://img.shields.io/badge/aarch64-yes-green.svg
 [amd64-shield]: https://img.shields.io/badge/amd64-yes-green.svg
