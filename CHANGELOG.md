@@ -34,11 +34,6 @@ Il numero di versione segue la convenzione MAJOR.MINOR.PATCH:
   - **Linea Telefonica** (binary_sensor problem): ON se la centrale segnala
     guasto sulla linea telefonica (sulla PR500 coincide con la SIM del Nexus).
 
-  *Nota*: IMEI e versione del modulo radio (visibili in Prime/Studio) non sono
-  esposti qui perché la centrale non li rende disponibili via PRIMELAN. Prime li
-  legge usando una DLL nativa che non passa per il protocollo wire, e il comando
-  cloud `READ_GSM_4G_DATA` (opcode 94) risponde con un errore sulla LAN locale.
-
   Il device viene aggiornato automaticamente ad ogni ciclo di polling metadata:
   le entità refreshano i valori soltanto quando cambiano, quindi nessun traffico
   MQTT inutile sul broker. Se il modulo non è presente / non risponde al bootstrap,
@@ -173,29 +168,12 @@ gli `unique_id` sono garantiti stabili per tutti i cataloghi.
   | Valore | Hardware                           | Velocita' | Quando usarla |
   |--------|------------------------------------|-----------|---------------|
   | `1`    | Scheda LAN a bordo (nativa)        | Piu' veloce (frame piu' corti, zero wrapping extra). | Il tuo caso tipico: hai la LAN integrata della centrale collegata al router/switch, non serve nient'altro. |
-  | `2`    | Scheda PrimeLAN add-on (opzionale) | Piu' lenta (il microcontrollore della scheda aggiunge un wrapper di 12 byte ad ogni frame). | Solo se hai fisicamente installata la scheda PrimeLAN e la vuoi usare per il bridge. Offre funzioni extra non usate dal bridge (Modbus, ecc.). |
+  | `2`    | Scheda PrimeLAN add-on (opzionale) | Piu' lenta (la scheda introduce un piccolo overhead a ogni comando). | Solo se hai fisicamente installata la scheda PrimeLAN e la vuoi usare per il bridge. Offre funzioni extra non usate dal bridge (Modbus, ecc.). |
 
   I numeri coincidono con la scelta "Tipo comunicazione" del software
   Prime/STUDIO (`Impostazioni → Porte di comunicazione`), quindi se in STUDIO
   hai spuntato "Scheda LAN a bordo/Scheda WIFI" metti `1`; se hai spuntato
   "Scheda PrimeLAN" metti `2`.
-
-### Cosa cambia tecnicamente
-- `InimProtocol` acquisisce un nuovo parametro `connectionType`
-  (`InimConnectionType.NetLocal` o `InimConnectionType.PrimeLan`). In TX il
-  wrapper outer PRIMELAN da 12 byte viene emesso **solo** in modalita'
-  PrimeLan; in RX lo skip di 12 byte prima della decifratura AES avviene
-  **solo** in modalita' PrimeLan. Il payload interno (header standard 10B +
-  CRC16 + payload AES-128-CBC) e' identico fra i due canali, cosi' come il
-  resto del protocollo (comandi PROT_API, parsing risposte).
-- `BridgeService.CreateAndConnectProtocolAsync` mappa il valore `int` del
-  config al nuovo enum e lo passa al costruttore. Valori diversi da `1` o `2`
-  ricadono in silenzio su `PrimeLan` (default conservativo).
-- All'avvio del bridge, nel log INFO appare esplicito quale canale e' stato
-  selezionato:
-    `HEXE -> INIM | Canale selezionato: LAN a bordo (nativa) (wrapper outer=0 byte).`
-  oppure
-    `HEXE -> INIM | Canale selezionato: Scheda PrimeLAN (add-on) (wrapper outer=12 byte).`
 
 ### Note per chi aggiorna
 - **Nessuna azione obbligatoria** se non vuoi cambiare canale. Il default
@@ -209,30 +187,16 @@ gli `unique_id` sono garantiti stabili per tutti i cataloghi.
      `2` a `1`, salva e riavvia l'add-on.
   Non devi toccare host, porta, password o PIN: sono condivisi fra i due canali.
 - **Se cambi canale su un lato solo**, il bridge va in timeout a ogni comando
-  perche' la centrale (col firmware dell'altra scheda) non riconosce i frame.
-  Lo vedi nel log con righe tipo
-  `TIMEOUT: nessuna risposta dalla centrale dopo 20s. Frame inviato: NN byte.`
+  perche' la centrale (col firmware dell'altra scheda) non riconosce i messaggi.
   Soluzione: allinea i due lati.
 
-### Perche' la LAN a bordo e' piu' veloce
-Guardando i sorgenti dell'SDK ufficiale Inim (`Comm.cs`, enum `commChannel`),
-la scheda PrimeLAN e' un modulo con microcontrollore separato che si pone
-fra la LAN fisica e la CPU della centrale. Per routing interno aggiunge un
-header di 12 byte ad ogni frame TX e lo rimuove in RX (`HEADER_PRIMELAN_TOT_SIZE`).
-Su una lettura corta tipica (es. `GET_TERMINAL_STATUS`, 160 byte totali) il
-12B extra su TX+RX = 24 byte in piu' per comando, e il MCU della scheda
-aggiunge latenza di inoltro. Sulla LAN a bordo la CPU della centrale
-risponde direttamente, zero wrapping. In carico (polling 1 giro/s con 8
-batch) la differenza aggregata e' percepibile.
-
 ### Cosa resta identico
-- Cifratura AES-128-CBC con chiave = password padded a 16 byte, IV[i]=i⊕Key[i].
+- Cifratura della comunicazione verso la centrale.
 - Porta TCP 6004.
-- Opcode PROT_API, formati payload, parsing risposte.
 - Tutte le funzioni HA: sensori zona, lock esclusione, aree, scenari, log
   eventi, stato centrale, bypass, bridge status.
-- Il polling zone e metadata (ZonePollingLoopAsync, MetadataPollingLoopAsync)
-  non vede la differenza: usa gli stessi comandi.
+- Il polling delle zone e dei metadati non vede la differenza: stesso
+  comportamento su entrambi i canali.
 
 ---
 
@@ -322,15 +286,12 @@ questa pulizia: gli `entity_id` sono garantiti stabili.
   `lock` di esclusione in Home Assistant, sporcando la lista entity con decine
   di dispositivi che non corrispondono a sensori fisici connessi.
 
-  Dalla 1.2.14 il bridge riconosce questi nomi placeholder tramite il nuovo
-  helper `IsZonePlaceholderName` (pattern `"Z." [spazi] "Video" [spazi] <cifre>`,
-  case-insensitive, tollerante a spazi multipli) e **scarta** la zona
-  secondaria senza crearla. La zona primaria del terminale (slot=1) viene
-  sempre creata normalmente, e gli eventuali allarmi del loop secondario
-  risultano comunque visibili sulla zona primaria grazie alla logica "guarda
-  entrambi gli slot" di `IsZoneActive`. In console compare un log DEBUG
-  `Zona secondaria term=N scartata (nome placeholder 'Z. Video N')` per ogni
-  slot scartato.
+  Dalla 1.2.14 il bridge riconosce questi nomi placeholder (pattern
+  `"Z. Video <numero>"`, case-insensitive) e **scarta** la zona secondaria
+  senza crearla. La zona primaria del terminale viene sempre creata
+  normalmente, e gli eventuali allarmi del loop secondario risultano
+  comunque visibili sulla zona primaria. In console compare un log DEBUG
+  per ogni slot scartato.
 
   Se hai altri pattern di descrizione placeholder Inim che vorresti filtrare
   (es. altre convenzioni usate da versioni firmware diverse), apri una issue:
@@ -342,24 +303,20 @@ questa pulizia: gli `entity_id` sono garantiti stabili.
 
 ### Correzioni
 - **Sui sensori a doppia zona il lucchetto non si aggiorna piu' sulla zona
-  sbagliata.** Nella 1.2.12 il comando BYPASS_ZONE era stato corretto e
-  agiva sul loop giusto in centrale, ma il polling delle zone leggeva
-  ancora il flag "excluded" in modo invertito per i TERM_DOUBLE: quando
-  escludevi il radar `ER-...` da HA, dopo qualche istante il lucchetto si
-  apriva anche su `EM-...` (la manomissione), e cliccando per riportarlo
-  chiuso la centrale rispondeva "era gia' inclusa" — segno che non era
-  mai stata esclusa. Si vedeva ripetersi anche al contrario: un
-  `IncludePrimary` su ER faceva passare il lucchetto di EM da "aperto" a
-  "chiuso" senza che EM fosse mai stata toccata.
+  sbagliata.** Nella 1.2.12 era stato corretto il comando di esclusione (che
+  agiva sul loop giusto in centrale), ma la lettura periodica dello stato
+  di esclusione restava invertita sui TERM_DOUBLE: quando escludevi il
+  radar `ER-...` da HA, dopo qualche istante il lucchetto si apriva anche
+  su `EM-...` (la manomissione), e cliccando per riportarlo chiuso la
+  centrale rispondeva "era gia' inclusa" — segno che non era mai stata
+  esclusa. Si vedeva lo stesso anche al contrario, con l'inclusione del
+  radar che spostava il lucchetto della manomissione.
 
-  Causa: nel polling del PR500 i byte di flag `excluded` per i TERM_DOUBLE
-  sono scambiati rispetto al comando e rispetto alla numerazione delle
-  zone EEPROM. Il bit "primary excluded" arriva su `byte[+6]` (dove il
-  bridge leggeva lo stato della secondary) e viceversa. Dalla 1.2.13
-  `GetZoneExcludedForSlot` inverte la lettura per i soli TERM_DOUBLE:
-  per `ZoneSlot=1` legge `Zone2Excluded`, per `ZoneSlot=2` legge
-  `Zone1Excluded`. I terminali mono-zona continuano a leggere
-  `Zone1Excluded` come prima (niente cambia per loro).
+  Causa: sul PR500 lo stato "escluso" letto durante il polling per i
+  terminali a doppia zona (TERM_DOUBLE) risultava scambiato fra loop
+  primario e secondario rispetto a come era stato comandato. Dalla 1.2.13
+  la lettura e' corretta per questi sensori, mentre i terminali mono-zona
+  restano identici (niente cambia per loro).
 
 ---
 
@@ -372,13 +329,10 @@ questa pulizia: gli `entity_id` sono garantiti stabili.
   rilevatore principale (es. il radar) e il loop 2 e' la manomissione 24h.
   In HA i due loop appaiono come due device distinti (es. `ER-GaragePortone`
   e `EM-GaragePortone`), ciascuno con il proprio lock "Esclusione". Fino
-  alla 1.2.11 il bridge invertiva la corrispondenza fra ZoneSlot interno
-  e "primaria/secondaria" del protocollo PROT_API: cliccando "Esclusione"
-  sul device del radar (`ER-...`) veniva esclusa in centrale la manomissione
-  (`EM-...`) e viceversa. Dalla 1.2.12 la mappatura e' diretta: ZoneSlot=1
-  (zone1 EEPROM, byte[+2] del polling) = zona primaria della centrale,
-  ZoneSlot=2 (zone2 EEPROM, byte[+6] del polling) = zona secondaria. Ogni
-  lock agisce sul loop fisico corrispondente al suo device.
+  alla 1.2.11 la corrispondenza fra il lock HA e il loop fisico escluso in
+  centrale era invertita: cliccando "Esclusione" sul radar (`ER-...`) veniva
+  esclusa in centrale la manomissione (`EM-...`) e viceversa. Dalla 1.2.12
+  ogni lock agisce sul loop fisico corrispondente al suo device.
 
 ---
 
@@ -444,28 +398,26 @@ questa pulizia: gli `entity_id` sono garantiti stabili.
     controllare i permessi del codice.
 
 ### Diagnostica
-- **Lo stato del lock "Esclusione" in HA e' guidato dall'esito del
-  comando BYPASS_ZONE, non dal flag del polling.** Sul firmware PR500
-  testato il bit `excluded` esposto nel comando di polling GET_TERMINAL_STATUS
-  (bit 4 di `byte[+2]` / `byte[+6]`) non si aggiorna finche' la
-  partizione non viene inserita, pur essendo la zona effettivamente
-  esclusa secondo la centrale. Il check "non applicata" dopo 3 cicli di
-  polling, introdotto piu' sopra in questa versione, produceva quindi
-  un falso-negativo: pubblicava il messaggio "non applicata: il codice
-  utente non ha l'abilitazione all'esclusione zone" anche dopo
-  esclusioni andate a buon fine (centrale confermava con esito
-  `ZONE_BYPASS_DONE` o `ZONE_ALREADY_BYPASSED`). Il check e' stato
-  rimosso: la fonte autoritativa adesso e' solo l'esito del comando.
-- **Il bridge adesso legge il byte di esito dedicato della risposta
-  BYPASS_ZONE** (offset 18) che la centrale gia' trasportava ma che era
-  ignorato. Permette di distinguere i casi:
+- **Lo stato del lock "Esclusione" in HA e' guidato dall'esito della
+  richiesta inviata alla centrale, non dalla lettura periodica.** Sul
+  firmware PR500 testato il flag "excluded" letto durante il polling
+  non si aggiorna finche' la partizione non viene inserita, pur essendo
+  la zona effettivamente esclusa secondo la centrale. Il controllo
+  "non applicata" dopo 3 cicli di polling, introdotto piu' sopra in
+  questa versione, produceva quindi un falso-negativo: segnalava "non
+  applicata: il codice utente non ha l'abilitazione all'esclusione zone"
+  anche dopo esclusioni andate a buon fine. Il controllo e' stato
+  rimosso: la fonte autoritativa adesso e' solo l'esito della richiesta.
+- **Il bridge adesso legge il byte di esito dedicato della risposta di
+  esclusione** che la centrale gia' trasportava ma che era ignorato.
+  Permette di distinguere i casi:
   - *ExcludeDone / IncludeDone* — zona appena esclusa/inclusa;
   - *AlreadyExcluded / AlreadyIncluded* — era gia' nello stato richiesto;
   - *NotBypassable* — la zona NON e' configurata come escludibile in
     centrale (va abilitato il flag "Zona escludibile" dalla
     programmazione in Prime);
   - *InvalidTerminal* — terminale non valido;
-  - *Rejected* — code_type_answer invalido (PIN sconosciuto).
+  - *Rejected* — PIN sconosciuto o non autorizzato.
 
 - **Nuovo sensore `Ultimo esito esclusione`** nel device Bridge
   (sezione *Diagnostica*). Segnala in HA cosa e' successo all'ultimo
@@ -525,9 +477,8 @@ questa pulizia: gli `entity_id` sono garantiti stabili.
     nell'add-on: assicurati che l'utente "HA Bridge" abbia il permesso di
     escludere zone (abilitazione **"Menu gestione allarmi"** come nei
     requisiti gia' documentati). Nessun popup PIN in HA.
-- Internamente e' stato implementato il comando PROT_API 9 (esclusione
-  zona) del protocollo PRIMELAN, con la stessa serializzazione gia' usata
-  per ATTIVA_USCITE (payload di 10 byte: PIN + terminale LE + azione).
+- Internamente e' stato aggiunto il supporto al comando di esclusione zona
+  della centrale, autenticato con il PIN dell'utente configurato nell'add-on.
 
 ### Note per chi aggiorna
 - Nessuna azione richiesta sulla configurazione. Dopo il riavvio dell'add-on,
@@ -561,18 +512,16 @@ questa pulizia: gli `entity_id` sono garantiti stabili.
   sensori ai cambi di stato resta ampiamente sotto il secondo.
 
   **Effetto collaterale positivo:** si riducono drasticamente anche le
-  cadute della connessione TCP verso la centrale (nei log non ci saranno
-  piu' i cicli `TCP MAIN caduta: riconnetto...`) e si stabilizza il
-  modulo GSM (meno falsi `GuastoGsm`).
+  cadute della connessione TCP verso la centrale e si stabilizza il
+  modulo GSM (meno falsi guasti).
 
 - **Dopo una disconnessione dalla centrale, i nomi degli eventi tornano
   leggibili.** Fino alla 1.2.6, se la connessione TCP con la centrale
   cadeva e si riconnetteva, il bridge perdeva la tabella che traduce
-  i numeri degli eventi (es. 21, 198, 199) nei loro nomi
-  ("Codice riconosciuto", "Stop telefonate", ecc.). Da quel momento in
-  poi, in Home Assistant, l'entity "Ultimo evento" mostrava scritte
-  tipo *"Evento sconosciuto (n° 7545, filter_logger non attivo)"* fino
-  al riavvio completo dell'add-on. Dalla 1.2.7 la tabella viene
+  gli eventi (es. "Codice riconosciuto", "Stop telefonate") in testo
+  leggibile. Da quel momento in poi, in Home Assistant, l'entity
+  "Ultimo evento" mostrava una scritta generica di evento sconosciuto
+  fino al riavvio completo dell'add-on. Dalla 1.2.7 la tabella viene
   ricaricata automaticamente dopo ogni riconnessione.
 
 ### Parametri di configurazione
