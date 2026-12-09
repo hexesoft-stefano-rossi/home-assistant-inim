@@ -14,6 +14,26 @@ Il numero di versione segue la convenzione MAJOR.MINOR.PATCH:
 
 ---
 
+## 1.4.1
+
+### Novità
+- **La scelta della scheda LAN adesso è un menu a tendina nel pannello di
+  configurazione dell'add-on**, con le due opzioni descritte a parole invece
+  che dover ricordare se "1" o "2" corrisponde alla scheda a bordo o alla
+  PrimeLAN add-on. I nuovi valori sono:
+  - `lan_a_bordo` → Scheda LAN a bordo (nativa, più veloce)
+  - `primelan_addon` → Scheda PrimeLAN add-on (opzionale, più lenta)
+
+### Note per chi aggiorna
+- Il bridge continua a leggere senza errori il **vecchio valore numerico**
+  (`1` o `2`) presente nelle configurazioni delle versioni ≤ 1.4.0: non serve
+  intervenire se non vuoi. Se però modifichi altri campi nel pannello e HA ti
+  dice che `connectiontype` non è valido, apri il dropdown e scegli
+  `primelan_addon` (default, uguale al vecchio `2`) o `lan_a_bordo`
+  (uguale al vecchio `1`).
+
+---
+
 ## 1.4.0
 
 ### Novità

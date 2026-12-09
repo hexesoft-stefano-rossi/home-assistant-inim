@@ -1,6 +1,6 @@
 name: "Hexesoft Inim"
 description: "Bridge tra centrale Inim Prime PR500 e Home Assistant via MQTT."
-version: "1.4.0"
+version: "1.4.1"
 slug: "hexesoft_inim"
 arch:
   - aarch64
@@ -32,20 +32,20 @@ options:
     # Canale fisico TCP verso la centrale. Due valori supportati, coincidono con
     # la scelta "Tipo comunicazione" del software Prime/STUDIO:
     #
-    #   1 = Scheda LAN a bordo (nativa, integrata nella scheda madre centrale).
-    #       Piu' veloce perche' il firmware e' nativo della CPU della centrale,
-    #       nessun wrapper esterno sui frame. Supportata da tutte le centrali Prime.
+    #   lan_a_bordo    = Scheda LAN a bordo (nativa, integrata nella scheda madre
+    #                    della centrale). Piu' veloce. Supportata da tutte le
+    #                    centrali Prime.
     #
-    #   2 = Scheda PrimeLAN (modulo add-on opzionale).
-    #       Piu' lenta per via del wrapper 12B aggiuntivo che il microcontrollore
-    #       della scheda PrimeLAN aggiunge al frame. Da usare SOLO se la scheda
-    #       PrimeLAN e' fisicamente montata (altrimenti il bridge va in timeout).
-    #       La PrimeLAN offre funzioni extra non usate dal bridge (Modbus, ecc.).
+    #   primelan_addon = Scheda PrimeLAN add-on (modulo opzionale separato).
+    #                    Piu' lenta. Da usare SOLO se la scheda PrimeLAN e'
+    #                    fisicamente montata (altrimenti il bridge va in timeout).
+    #                    La PrimeLAN offre funzioni extra non usate dal bridge
+    #                    (Modbus, ecc.).
     #
     # Se non sai quale scegliere, apri Prime/STUDIO -> "Impostazioni ->
-    # Porte di comunicazione" e vedi quale e' spuntata: usa lo stesso numero.
-    # Default "2" per retrocompatibilita' con versioni <= 1.2.16 del bridge.
-    connectiontype: 2
+    # Porte di comunicazione" e vedi quale e' spuntata.
+    # Default "primelan_addon" per retrocompatibilita' con deployment esistenti.
+    connectiontype: "primelan_addon"
     contactpollinterval: 5
     # Millisecondi fra un giro di lettura stato zone e il successivo.
     # Dalla 1.2.7 il bridge non fa piu' busy-polling: ogni giro si ferma
@@ -74,7 +74,7 @@ schema:
     port: int
     password: password
     pin: password
-    connectiontype: int
+    connectiontype: list(lan_a_bordo|primelan_addon)
     contactpollinterval: int
     zonepollintervalms: int?
 
