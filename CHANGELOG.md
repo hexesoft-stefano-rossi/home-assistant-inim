@@ -14,6 +14,64 @@ Il numero di versione segue la convenzione MAJOR.MINOR.PATCH:
 
 ---
 
+## 1.4.2
+
+### Novità
+
+- **Nuovo monitor diagnostico del bus periferiche** (tastiere, lettori,
+  espansioni, sirene, SmartLiving, sensori su bus, sonde temperatura,
+  schede tapparelle, Flex 010R, nebbiogeni). È uno strumento di
+  troubleshooting per capire quale periferica sta causando reset o
+  sfarfallii del bus I-BUS: all'avvio il bridge scrive nel log l'elenco
+  completo delle periferiche configurate in centrale, poi ogni 10 secondi
+  controlla quali di queste non stanno più rispondendo e lo segnala.
+- **Nuovo sensore `sensor.inim_bus_status`** sotto il device "Hexesoft Inim
+  Bridge" nella sezione Diagnostica:
+  - Stato **"ok"** quando tutte le periferiche configurate rispondono.
+  - Stato **"N periferiche scomparse"** quando almeno una non risponde.
+  - Attributi JSON: `missing` (lista nomi delle periferiche mancanti),
+    `missing_count`, `total_configured`, `last_check` (timestamp ISO).
+  Da usare per creare automazioni di notifica push che avvisano in tempo
+  reale quando una periferica si scollega dal bus.
+- **Log differenziale**: nel log del bridge compaiono righe `WARN` del tipo
+  `[BUS] *** SCOMPARSA *** Tastiera 3` quando una periferica sparisce, e
+  righe `INFO` `[BUS] Ripristinata Tastiera 3` quando torna. Correlando questi
+  eventi con un eventuale reset della centrale è possibile identificare la
+  periferica problematica.
+
+### Come si attiva
+
+Il monitor è **disattivato di default**: va acceso solo quando si vuole
+investigare un problema specifico sul bus, perché aggiunge una lettura
+extra ogni 10 secondi. Per attivarlo, nel pannello **Configurazione**
+dell'add-on, sezione *inim*, impostare:
+
+```yaml
+inim:
+  bus_monitor_enabled: true
+  bus_monitor_interval_seconds: 10   # opzionale, default 10
+```
+
+Poi riavviare l'add-on. In HA, nel device Bridge, apparirà il sensore
+"Stato bus periferiche". Quando il troubleshooting è concluso, rimettere
+`bus_monitor_enabled: false` e riavviare: il sensore viene rimosso in
+automatico.
+
+### Note tecniche
+
+- Il monitor legge due aree di memoria distinte della centrale: la
+  configurazione "chi dovrebbe esserci" (una volta al boot) e lo stato
+  "chi non risponde adesso" (ad ogni ciclo). Il traffico aggiunto è
+  trascurabile (meno di 70 byte ogni 10 s).
+- Il loop condivide la connessione TCP principale col poll metadata ma
+  si serializza con lo stesso lock, quindi non impatta mai sulla
+  reattività delle zone (che gira sulla TCP dedicata).
+- Nomi tecnici nel sensore: se una categoria di periferiche non ha nomi
+  simbolici letti dalla EEPROM (es. "Espansione 12" invece di "Centralino 29"),
+  compare l'indice numerico slot+1.
+
+---
+
 ## 1.4.1
 
 ### Novità

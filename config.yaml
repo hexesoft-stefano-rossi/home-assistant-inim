@@ -1,6 +1,6 @@
 name: "Hexesoft Inim"
 description: "Bridge tra centrale Inim Prime PR500 e Home Assistant via MQTT."
-version: "1.4.1"
+version: "1.4.2"
 slug: "hexesoft_inim"
 arch:
   - aarch64
@@ -56,6 +56,18 @@ options:
     # reattivita' ma caricano la centrale. Valore 0 reintroduce il
     # vecchio busy-loop (SCONSIGLIATO: puo' far resettare le tastiere).
     zonepollintervalms: 1000
+    # Monitor diagnostico del bus I-BUS della centrale. Serve a individuare
+    # quale periferica (tastiera, lettore, espansione, sirena, ecc.) si
+    # sgancia dal bus poco prima di un reset / cortocircuito.
+    # - All'avvio legge l'elenco delle periferiche configurate e lo logga.
+    # - Ogni "bus_monitor_interval_seconds" secondi rilegge lo stato
+    #   "scomparse" dalla centrale e logga ogni variazione.
+    # - Pubblica il sensore diagnostico sensor.inim_bus_status in HA con
+    #   attributi (lista periferiche mancanti, totale configurate, timestamp
+    #   ultimo controllo).
+    # Tenere OFF in condizioni normali: accendere solo per troubleshooting.
+    bus_monitor_enabled: false
+    bus_monitor_interval_seconds: 10
 
   mqtt:
     host: "core-mosquitto"
@@ -77,6 +89,8 @@ schema:
     connectiontype: list(lan_a_bordo|primelan_addon)
     contactpollinterval: int
     zonepollintervalms: int?
+    bus_monitor_enabled: bool?
+    bus_monitor_interval_seconds: int?
 
   mqtt:
     host: str
