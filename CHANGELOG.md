@@ -14,6 +14,45 @@ Il numero di versione segue la convenzione MAJOR.MINOR.PATCH:
 
 ---
 
+## 1.6.0
+
+### Novità
+
+- **Storico eventi della centrale in tempo reale nella sidebar Attività di
+  Home Assistant.** Ogni nuovo evento registrato dalla centrale (allarme,
+  inserimento, disinserimento, applicazione scenario, codice riconosciuto,
+  test periodico, chiamata telefonica, guasto, ecc.) compare come riga
+  autonoma nella plancia **Attività** di HA entro pochi secondi, con
+  l'icona scudo e una descrizione ricca del tipo:
+  - *"Applicazione scenario: Off Esterno 1"*
+  - *"Disinserimento di area: Esterno 1 - Stefano"*
+  - *"Codice riconosciuto: Stefano - Da remoto"*
+- **Nessuna configurazione da fare**: il polling degli eventi si aggancia
+  al ciclo di polling metadata esistente (`contactpollinterval`, default
+  5 secondi). È leggero: ogni giro vengono letti solo i puntatori del log
+  (12 byte); gli eventi effettivi vengono scaricati soltanto quando sulla
+  centrale ne compaiono di nuovi.
+- Al primo avvio del bridge viene memorizzato il puntatore corrente del
+  logger e **non vengono pubblicati eventi storici**: solo quello che
+  accade da quel momento in avanti finisce in Attività. Così la timeline
+  resta pulita anche dopo un riavvio dell'add-on.
+- **Correzione: eventi con numero progressivo elevato ora vengono letti
+  correttamente.** Nelle centrali PR500 con filter_logger esteso (event
+  number fino a 12500+) il bridge scartava erroneamente gli eventi come
+  "slot vuoto". Adesso riconosce come vuoti solo gli slot realmente non
+  scritti (event_number=0xFFFF e timestamp assente).
+
+### Cosa è stato rimosso
+
+- Spariti il button *"Carica eventi recenti"* e il sensor *"Eventi recenti
+  centrale"* introdotti in 1.5.0: non servono più perché il flusso
+  automatico in Attività copre lo stesso bisogno meglio e senza interazione
+  manuale. Se li avevi in dashboard, ora puoi toglierli: `button.inim_
+  carica_eventi_recenti` e `sensor.inim_eventi_recenti` non saranno più
+  pubblicati dal bridge.
+
+---
+
 ## 1.4.2
 
 ### Novità

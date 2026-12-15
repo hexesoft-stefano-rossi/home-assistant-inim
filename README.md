@@ -25,8 +25,9 @@ della centrale già pronte, senza doverle creare a mano:
 - ogni **scenario** come comando singolo per attivare o disattivare
   configurazioni predefinite di inserimento
 - ogni **uscita** (sirene, luci, moduli domotici) come interruttore
-- una cronologia degli **eventi** con chi ha inserito/disinserito cosa, da
-  quale tastiera e quando, in linguaggio comprensibile
+- una cronologia degli **eventi** della centrale pubblicata in tempo reale
+  nella sidebar **Attività** di Home Assistant: chi ha inserito/disinserito
+  cosa, da quale tastiera e quando, in linguaggio comprensibile
 - un pannello **diagnostica** completo con tensioni (rete, batteria, bus),
   guasti, sabotaggi, batteria radio, jamming, mancanza rete, stato GSM
   e internet
@@ -56,7 +57,7 @@ della centrale già pronte, senza doverle creare a mano:
 I passaggi dettagliati — che PIN usare, che permessi dare all'utente
 "HA Bridge" nel software Prime/STUDIO, come aggiungere il repository
 in Home Assistant, come configurare l'add-on — sono tutti in
-**[DOCS.it.md](DOCS.it.md)**.
+**[DOCS.it.md](https://github.com/hexesoft-stefano-rossi/Hexesoft-Inim/blob/master/DOCS.it.md)**.
 
 ---
 
@@ -76,8 +77,9 @@ and configured, Home Assistant automatically shows **all** panel entities
 - every **scenario** as a one-tap control to activate predefined arming
   configurations
 - every **output** (sirens, lights, home-automation modules) as a switch
-- an **event history** of who armed/disarmed what, from which keypad and
-  when, in human-readable form
+- an **event history** of the panel published in real time in the Home
+  Assistant **Activity** sidebar: who armed/disarmed what, from which keypad
+  and when, in human-readable form
 - a full **diagnostics** panel with mains/battery/bus voltages, tamper
   flags, radio jamming, mains loss, GSM and internet status
 - three global buttons: **Stop Sirens**, **Cancel Phone Calls**,
@@ -105,7 +107,7 @@ and configured, Home Assistant automatically shows **all** panel entities
 Step-by-step instructions — which PIN to use, what permissions to give
 the "HA Bridge" user in the Prime/STUDIO software, how to add the
 repository to Home Assistant, how to configure the add-on — are all in
-**[DOCS.en.md](DOCS.en.md)**.
+**[DOCS.en.md](https://github.com/hexesoft-stefano-rossi/Hexesoft-Inim/blob/master/DOCS.en.md)**.
 
 [aarch64-shield]: https://img.shields.io/badge/aarch64-yes-green.svg
 [amd64-shield]: https://img.shields.io/badge/amd64-yes-green.svg
